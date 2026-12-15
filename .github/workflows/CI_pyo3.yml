@@ -31,12 +31,11 @@ jobs:
   linux:
     runs-on: ${{ matrix.platform.runner }}
     strategy:
+      fail-fast: false
       matrix:
         platform:
           - runner: ubuntu-latest
             target: x86_64
-          - runner: ubuntu-latest
-            target: x86
           - runner: ubuntu-latest
             target: aarch64
           - runner: ubuntu-latest
@@ -46,8 +45,8 @@ jobs:
           - runner: ubuntu-latest
             target: ppc64le
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.10'
       - name: Build wheels
@@ -59,7 +58,7 @@ jobs:
           manylinux: auto
           working-directory: frac_json_rust/frac_json_py
       - name: Upload wheels
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: wheels-linux-${{ matrix.platform.target }}
           path: frac_json_rust/frac_json_py/dist
@@ -67,6 +66,7 @@ jobs:
   windows:
     runs-on: ${{ matrix.platform.runner }}
     strategy:
+      fail-fast: false
       matrix:
         platform:
           - runner: windows-latest
@@ -74,8 +74,8 @@ jobs:
           - runner: windows-latest
             target: x86
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.10'
           architecture: ${{ matrix.platform.target }}
@@ -87,7 +87,7 @@ jobs:
           sccache: 'true'
           working-directory: frac_json_rust/frac_json_py
       - name: Upload wheels
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: wheels-windows-${{ matrix.platform.target }}
           path: frac_json_rust/frac_json_py/dist
@@ -95,15 +95,16 @@ jobs:
   macos:
     runs-on: ${{ matrix.platform.runner }}
     strategy:
+      fail-fast: false
       matrix:
         platform:
-          - runner: macos-latest
+          - runner: macos-15-intel
             target: x86_64
-          - runner: macos-14
+          - runner: macos-15
             target: aarch64
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.10'
       - name: Build wheels
@@ -114,7 +115,7 @@ jobs:
           sccache: 'true'
           working-directory: frac_json_rust/frac_json_py
       - name: Upload wheels
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: wheels-macos-${{ matrix.platform.target }}
           path: frac_json_rust/frac_json_py/dist
@@ -122,7 +123,7 @@ jobs:
   sdist:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build sdist
         uses: PyO3/maturin-action@v1
         with:
@@ -130,7 +131,7 @@ jobs:
           args: --out dist
           working-directory: frac_json_rust/frac_json_py
       - name: Upload sdist
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: wheels-sdist
           path: frac_json_rust/frac_json_py/dist
@@ -148,7 +149,7 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Verify tag matches crate version
         if: startsWith(github.ref, 'refs/tags/')
         run: |
@@ -162,7 +163,7 @@ jobs:
           echo "Tag $GITHUB_REF_NAME matches crate version $PKG"
         shell: bash
         working-directory: frac_json_rust/frac_json_py
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: frac_json_rust/frac_json_py
       - name: Publish to PyPI

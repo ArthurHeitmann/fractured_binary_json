@@ -35,65 +35,57 @@ permissions:
         required: false
         default: ''
 jobs:
+  # The build matrix is computed here because the `matrix` context is not
+  # available in a job-level `if`, which is how the optional single-target
+  # debug build is filtered.
+  prepare:
+    name: Prepare build matrix
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.matrix.outputs.value }}
+    steps:
+      - id: matrix
+        shell: bash
+        env:
+          PLATFORM: ${{ inputs.platform }}
+        run: |
+          ALL='[
+            {"host":"macos-15-intel","target":"x86_64-apple-darwin","build":"yarn build --target x86_64-apple-darwin"},
+            {"host":"macos-15","target":"aarch64-apple-darwin","build":"yarn build --target aarch64-apple-darwin"},
+            {"host":"windows-latest","target":"x86_64-pc-windows-msvc","build":"yarn build"},
+            {"host":"windows-latest","target":"aarch64-pc-windows-msvc","build":"yarn build --target aarch64-pc-windows-msvc"},
+            {"host":"windows-latest","target":"i686-pc-windows-msvc","build":"yarn build --target i686-pc-windows-msvc"},
+            {"host":"ubuntu-latest","target":"x86_64-unknown-linux-gnu","build":"yarn build --target x86_64-unknown-linux-gnu"},
+            {"host":"ubuntu-latest","target":"x86_64-unknown-linux-musl","build":"yarn build --target x86_64-unknown-linux-musl","setup":"sudo apt-get update && sudo apt-get install -y musl-tools"},
+            {"host":"ubuntu-latest","target":"aarch64-unknown-linux-gnu","build":"yarn build --target aarch64-unknown-linux-gnu","setup":"sudo apt-get update && sudo apt-get install -y gcc-aarch64-linux-gnu g++-aarch64-linux-gnu libc6-dev-arm64-cross && echo \"[target.aarch64-unknown-linux-gnu]\" >> ~/.cargo/config && echo \"linker = \\\"aarch64-linux-gnu-gcc\\\"\" >> ~/.cargo/config"},
+            {"host":"ubuntu-latest","target":"aarch64-unknown-linux-musl","build":"yarn build --target aarch64-unknown-linux-musl","setup":"sudo apt-get update && sudo apt-get install -y gcc-aarch64-linux-gnu g++-aarch64-linux-gnu libc6-dev-arm64-cross && echo \"[target.aarch64-unknown-linux-musl]\" >> ~/.cargo/config && echo \"linker = \\\"aarch64-linux-gnu-gcc\\\"\" >> ~/.cargo/config"},
+            {"host":"ubuntu-latest","target":"i686-unknown-linux-gnu","build":"yarn build --target i686-unknown-linux-gnu","setup":"sudo apt-get update && sudo apt-get install -y gcc-multilib g++-multilib"}
+          ]'
+
+          if [ -n "$PLATFORM" ]; then
+            FILTERED=$(echo "$ALL" | jq -c --arg t "$PLATFORM" '[.[] | select(.target == $t)]')
+            if [ "$FILTERED" = "[]" ]; then
+              echo "::error::Unknown platform '$PLATFORM'. Valid targets: $(echo "$ALL" | jq -r '.[].target' | paste -sd, -)"
+              exit 1
+            fi
+          else
+            FILTERED=$(echo "$ALL" | jq -c '.')
+          fi
+
+          echo "value={\"settings\":$FILTERED}" >> "$GITHUB_OUTPUT"
+
   build:
+    needs:
+      - prepare
     strategy:
       fail-fast: false
-      matrix:
-        settings:
-          - host: macos-latest
-            target: x86_64-apple-darwin
-            build: yarn build --target x86_64-apple-darwin
-          - host: macos-latest
-            target: aarch64-apple-darwin
-            build: yarn build --target aarch64-apple-darwin
-          - host: windows-latest
-            build: yarn build
-            target: x86_64-pc-windows-msvc
-          - host: windows-latest
-            target: aarch64-pc-windows-msvc
-            build: yarn build --target aarch64-pc-windows-msvc
-          - host: windows-latest
-            target: i686-pc-windows-msvc
-            build: yarn build --target i686-pc-windows-msvc
-          - host: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
-            build: yarn build --target x86_64-unknown-linux-gnu
-          - host: ubuntu-latest
-            target: x86_64-unknown-linux-musl
-            build: yarn build --target x86_64-unknown-linux-musl
-            setup: |
-              sudo apt-get update
-              sudo apt-get install -y musl-tools
-          - host: ubuntu-latest
-            target: aarch64-unknown-linux-gnu
-            build: yarn build --target aarch64-unknown-linux-gnu
-            setup: |
-              sudo apt-get update
-              sudo apt-get install -y gcc-aarch64-linux-gnu g++-aarch64-linux-gnu libc6-dev-arm64-cross
-              echo "[target.aarch64-unknown-linux-gnu]" >> ~/.cargo/config
-              echo "linker = \"aarch64-linux-gnu-gcc\"" >> ~/.cargo/config
-          - host: ubuntu-latest
-            target: aarch64-unknown-linux-musl
-            build: yarn build --target aarch64-unknown-linux-musl
-            setup: |
-              sudo apt-get update
-              sudo apt-get install -y gcc-aarch64-linux-gnu g++-aarch64-linux-gnu libc6-dev-arm64-cross
-              echo "[target.aarch64-unknown-linux-musl]" >> ~/.cargo/config
-              echo "linker = \"aarch64-linux-gnu-gcc\"" >> ~/.cargo/config
-          - host: ubuntu-latest
-            target: i686-unknown-linux-gnu
-            build: yarn build --target i686-unknown-linux-gnu
-            setup: |
-              sudo apt-get update
-              sudo apt-get install -y gcc-multilib g++-multilib
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
     name: stable - ${{ matrix.settings.target }} - node@22
-    # When `platform` is supplied via workflow_dispatch, build only that target.
-    if: ${{ inputs.platform == '' || inputs.platform == matrix.settings.target }}
     runs-on: ${{ matrix.settings.host }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Setup node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: yarn
@@ -111,7 +103,7 @@ jobs:
           toolchain: stable
           targets: ${{ matrix.settings.target }}
       - name: Cache cargo
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry/index/
@@ -134,7 +126,7 @@ jobs:
         run: yarn install
         working-directory: frac_json_rust/frac_json_node
       - name: Setup node x86
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         if: matrix.settings.target == 'i686-pc-windows-msvc'
         with:
           node-version: 22
@@ -146,7 +138,7 @@ jobs:
         shell: bash
         working-directory: frac_json_rust/frac_json_node
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: bindings-${{ matrix.settings.target }}
           path: frac_json_rust/frac_json_node/${{ env.APP_NAME }}.*.node
@@ -225,6 +217,7 @@ jobs:
   publish:
     name: Publish
     needs:
+      - prepare
       - build
     # Publish on a tag push, or on a manual run that targets npm.
     if: |
@@ -236,9 +229,9 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Setup node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: yarn
@@ -254,7 +247,7 @@ jobs:
         run: yarn install
         working-directory: frac_json_rust/frac_json_node
       - name: Download all artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: frac_json_rust/frac_json_node/artifacts
       - name: Move artifacts
