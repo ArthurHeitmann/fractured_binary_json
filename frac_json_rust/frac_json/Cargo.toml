@@ -6,8 +6,8 @@ edition = "2021"
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [dependencies]
-serde_json = { version = "1.0.113", features = ["preserve_order"] }
-zstd = "0.13.0"
+serde_json = { version = "1.0.157", features = ["preserve_order"] }
+zstd = "0.14.5"
 
 [features]
 frac_json_node = []

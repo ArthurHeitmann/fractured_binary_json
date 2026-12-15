@@ -175,6 +175,7 @@ impl Table {
         table_str
     }
 
+    #[allow(dead_code)]
     pub fn to_csv(self: &Self) -> String {
         let mut table_str = String::new();
         // Header

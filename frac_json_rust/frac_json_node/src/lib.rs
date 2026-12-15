@@ -40,9 +40,9 @@ pub fn encode(
   let zstd_dict = buffer_to_vec(encode_options.zstd_dict);
   frac_json::encode(
     &value,
-    global_keys_table_bytes.as_ref(),
+    global_keys_table_bytes.as_deref(),
     compression_level,
-    zstd_dict.as_ref(),
+    zstd_dict.as_deref(),
   )
   .map_err(|err| {
     Error::new(
@@ -50,7 +50,7 @@ pub fn encode(
       format!("Failed to encode frac-json: {}", err),
     )
   })
-  .map(|vec| Buffer::from(vec))
+  .map(Buffer::from)
 }
 
 /// Decode a Buffer to a JSON object (object, array, string, number, boolean, null).
@@ -63,9 +63,9 @@ pub fn decode(
   let global_keys_table_bytes = buffer_to_vec(decode_options.global_keys_table_bytes);
   let zstd_dict = buffer_to_vec(decode_options.zstd_dict);
   frac_json::decode(
-    &Vec::from(frac_json_bytes),
-    global_keys_table_bytes.as_ref(),
-    zstd_dict.as_ref(),
+    frac_json_bytes.as_ref(),
+    global_keys_table_bytes.as_deref(),
+    zstd_dict.as_deref(),
   )
   .map_err(|err| {
     Error::new(
@@ -86,7 +86,7 @@ pub fn keys_table_from_keys(keys: Vec<String>) -> Result<Buffer, Error> {
         format!("Failed to write keys table: {}", err),
       )
     })
-    .map(|vec| Buffer::from(vec))
+    .map(Buffer::from)
 }
 
 /// Generate a keys table from a JSON object.
@@ -98,8 +98,8 @@ pub fn keys_table_from_json(
 ) -> Result<Buffer, Error> {
   global_table_from_json_limited(
     &obj,
-    max_count.map(|v| v as usize),
-    occurrence_cutoff.map(|v| v as usize),
+    to_usize("maxCount", max_count)?,
+    to_usize("occurrenceCutoff", occurrence_cutoff)?,
   )
   .map_err(|err| {
     Error::new(
@@ -107,9 +107,20 @@ pub fn keys_table_from_json(
       format!("Failed to create keys table: {}", err),
     )
   })
-  .map(|vec| Buffer::from(vec))
+  .map(Buffer::from)
 }
 
 fn buffer_to_vec(buffer: Option<Buffer>) -> Option<Vec<u8>> {
-  buffer.and_then(|buffer| Some(Vec::from(buffer)))
+  buffer.map(Vec::from)
+}
+
+fn to_usize(name: &str, value: Option<i64>) -> Result<Option<usize>, Error> {
+  match value {
+    None => Ok(None),
+    Some(v) if v < 0 => Err(Error::new(
+      Status::InvalidArg,
+      format!("{} must not be negative, got {}", name, v),
+    )),
+    Some(v) => Ok(Some(v as usize)),
+  }
 }

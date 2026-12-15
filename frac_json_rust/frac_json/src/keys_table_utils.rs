@@ -28,6 +28,9 @@ pub fn global_table_from_json_limited(
             max_count, MAX_TABLE_SIZE
         ));
     }
+    if occurrence_cutoff == 0 {
+        return Err("occurrence_cutoff must be at least 1".to_string());
+    }
     let mut key_usages: HashMap<&String, usize> = HashMap::new();
     let mut pending_objects: Vec<&Value> = vec![json];
     while pending_objects.len() > 0 {

@@ -12,56 +12,58 @@ use super::{
     string::{read_string, write_string},
 };
 
-const READ_VALUE_FROM_TYPE: [fn(&mut ByteReader, &mut DecodeKeysTables) -> Result<Value, String>;
+pub const MAX_DEPTH: usize = 128;
+
+const READ_VALUE_FROM_TYPE: [fn(&mut ByteReader, &mut DecodeKeysTables, usize) -> Result<Value, String>;
     22] = [
-    |_, _| Ok(Value::Null),
-    |_, _| Ok(Value::Bool(false)),
-    |_, _| Ok(Value::Bool(true)),
-    |bytes, _| Ok(Value::from(bytes.read_i8()?)),
-    |bytes, _| Ok(Value::from(bytes.read_u8()?)),
-    |bytes, _| Ok(Value::from(bytes.read_i16()?)),
-    |bytes, _| Ok(Value::from(bytes.read_u16()?)),
-    |bytes, _| Ok(Value::from(bytes.read_i32()?)),
-    |bytes, _| Ok(Value::from(bytes.read_u32()?)),
-    |bytes, _| Ok(Value::from(bytes.read_i64()?)),
-    |bytes, _| Ok(Value::from(bytes.read_u64()?)),
-    |bytes, _| Ok(Value::from(bytes.read_f32()?)),
-    |bytes, _| Ok(Value::from(bytes.read_f64()?)),
-    |bytes, _| {
+    |_, _, _| Ok(Value::Null),
+    |_, _, _| Ok(Value::Bool(false)),
+    |_, _, _| Ok(Value::Bool(true)),
+    |bytes, _, _| Ok(Value::from(bytes.read_i8()?)),
+    |bytes, _, _| Ok(Value::from(bytes.read_u8()?)),
+    |bytes, _, _| Ok(Value::from(bytes.read_i16()?)),
+    |bytes, _, _| Ok(Value::from(bytes.read_u16()?)),
+    |bytes, _, _| Ok(Value::from(bytes.read_i32()?)),
+    |bytes, _, _| Ok(Value::from(bytes.read_u32()?)),
+    |bytes, _, _| Ok(Value::from(bytes.read_i64()?)),
+    |bytes, _, _| Ok(Value::from(bytes.read_u64()?)),
+    |bytes, _, _| Ok(Value::from(bytes.read_f32()?)),
+    |bytes, _, _| Ok(Value::from(bytes.read_f64()?)),
+    |bytes, _, _| {
         let length = bytes.read_u8()? as usize;
         read_string(bytes, length)
     },
-    |bytes, _| {
+    |bytes, _, _| {
         let length = bytes.read_u16()? as usize;
         read_string(bytes, length)
     },
-    |bytes, _| {
+    |bytes, _, _| {
         let length = bytes.read_u32()? as usize;
         read_string(bytes, length)
     },
-    |bytes, keys_table| {
+    |bytes, keys_table, depth| {
         let length = bytes.read_u8()? as usize;
-        read_object(bytes, length, keys_table)
+        read_object(bytes, length, keys_table, depth)
     },
-    |bytes, keys_table| {
+    |bytes, keys_table, depth| {
         let length = bytes.read_u16()? as usize;
-        read_object(bytes, length, keys_table)
+        read_object(bytes, length, keys_table, depth)
     },
-    |bytes, keys_table| {
+    |bytes, keys_table, depth| {
         let length = bytes.read_u32()? as usize;
-        read_object(bytes, length, keys_table)
+        read_object(bytes, length, keys_table, depth)
     },
-    |bytes, keys_table| {
+    |bytes, keys_table, depth| {
         let length = bytes.read_u8()? as usize;
-        read_array(bytes, length, keys_table)
+        read_array(bytes, length, keys_table, depth)
     },
-    |bytes, keys_table| {
+    |bytes, keys_table, depth| {
         let length = bytes.read_u16()? as usize;
-        read_array(bytes, length, keys_table)
+        read_array(bytes, length, keys_table, depth)
     },
-    |bytes, keys_table| {
+    |bytes, keys_table, depth| {
         let length = bytes.read_u32()? as usize;
-        read_array(bytes, length, keys_table)
+        read_array(bytes, length, keys_table, depth)
     },
 ];
 
@@ -69,20 +71,28 @@ pub fn read_value(
     bytes: &mut ByteReader,
     keys_table: &mut DecodeKeysTables,
 ) -> Result<Value, String> {
+    read_value_at_depth(bytes, keys_table, 0)
+}
+
+pub(super) fn read_value_at_depth(
+    bytes: &mut ByteReader,
+    keys_table: &mut DecodeKeysTables,
+    depth: usize,
+) -> Result<Value, String> {
     let data_type_char = bytes.read_u8()?;
     if data_type_char < DataTypes::TINY_STRING {
         let index = data_type_char as usize;
-        let value = READ_VALUE_FROM_TYPE[index](bytes, keys_table)?;
+        let value = READ_VALUE_FROM_TYPE[index](bytes, keys_table, depth)?;
         return Ok(value);
     } else if data_type_char < DataTypes::TINY_OBJECT {
         let length = data_type_char - DataTypes::TINY_STRING;
         return read_string(bytes, length as usize);
     } else if data_type_char < DataTypes::TINY_ARRAY {
         let length = data_type_char - DataTypes::TINY_OBJECT;
-        return read_object(bytes, length as usize, keys_table);
+        return read_object(bytes, length as usize, keys_table, depth);
     } else if data_type_char < DataTypes::TINY_INT {
         let length = data_type_char - DataTypes::TINY_ARRAY;
-        return read_array(bytes, length as usize, keys_table);
+        return read_array(bytes, length as usize, keys_table, depth);
     } else if data_type_char < DataTypes::RESERVED {
         let value = (data_type_char - DataTypes::TINY_INT) as i8 + DataTypes::TINY_INT_BIAS;
         return Ok(Value::from(value));

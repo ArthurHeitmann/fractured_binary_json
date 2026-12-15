@@ -6,7 +6,7 @@ build-backend = "maturin"
 name = "frac_json"
 description = "Highly storage efficient binary JSON format"
 readme = "README.md"
-requires-python = ">=3.8"
+requires-python = ">=3.9"
 classifiers = [
     "Programming Language :: Rust",
     "Programming Language :: Python :: Implementation :: CPython",

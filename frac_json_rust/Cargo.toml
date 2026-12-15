@@ -1,7 +1,12 @@
 [workspace]
+resolver = "2"
 members = [
 	"benchmark",
 	"frac_json",
 	"frac_json_node",
 	"frac_json_py",
 ]
+
+[profile.release]
+lto = true
+strip = "symbols"

@@ -1,23 +1,27 @@
 // LE
 pub struct ByteReader<'a> {
-    bytes: &'a Vec<u8>,
+    bytes: &'a [u8],
     pos: usize,
 }
 
 impl<'a> ByteReader<'a> {
-    pub fn make(items: &Vec<u8>) -> ByteReader {
+    pub fn make(items: &'a [u8]) -> ByteReader<'a> {
         ByteReader {
             bytes: items,
             pos: 0,
         }
     }
 
+    pub fn remaining(&self) -> usize {
+        self.bytes.len().saturating_sub(self.pos)
+    }
+
     fn check_read_will_error(&self, count: usize) -> Result<(), String> {
-        if self.pos + count > self.bytes.len() {
+        let remaining = self.remaining();
+        if count > remaining {
             let error_str = format!(
                 "Cannot read {} items from ByteStream! Only {} items left",
-                count,
-                self.bytes.len()
+                count, remaining
             );
             return Err(error_str);
         }

@@ -1,10 +1,11 @@
 use serde_json::Value;
 use std::{
-    cmp::max, collections::HashMap, io::{stdout, Write}, path::Path, time::Duration
+    cmp::max, collections::HashMap, io::{stdout, Write}, path::Path, sync::{Mutex, OnceLock},
+    time::Duration
 };
 use utils::Table;
 use zstd::{
-    bulk::{compress, decompress, Compressor, Decompressor},
+    bulk::{compress, Compressor, Decompressor},
     dict::from_samples,
 };
 
@@ -12,6 +13,7 @@ use crate::utils::{get_size_unit, get_test_files, get_test_files_as_array, json_
 
 mod utils;
 
+#[allow(dead_code)]
 const TEST_FILE_NAMES_SMALL: &[&str] = &[
     "MediaContent.json.zst",
     "reddit_comments_1.json.zst",
@@ -19,6 +21,7 @@ const TEST_FILE_NAMES_SMALL: &[&str] = &[
     "TwitterTimeline.json.zst",
     "CouchDB4k.json.zst",
 ];
+#[allow(dead_code)]
 const TEST_FILE_NAMES_BIG: &[&str] = &[
     "reddit_comments_100.json.zst",
     "reddit_posts_100.json.zst",
@@ -30,32 +33,33 @@ const TEST_FILE_NAMES_BIG: &[&str] = &[
 const TEST_FILE_NAMES_FOR_AVG: &[&str] = &[
     "reddit_comments_10k.json.zst",
     "reddit_posts_10k.json.zst",
-    "twitter.json.zst",
-    "jeopardy.json.zst",
+    // "twitter.json.zst",
+    // "jeopardy.json.zst",
 ];
 
 // const DICT_SIZE: usize = 10 * 1024 * 1024;
 const DICT_SIZE: usize = 10 * 1024;
-const COMPRESSION_LEVEL: i32 = 3;
+const COMPRESSION_LEVEL: i32 = 6;
 
 enum CompressionConfig {
     NoCompression,
     ZstdCompression,
+    #[allow(dead_code)]
     ZstdCompressionWithTrainedDict,
 }
 
 fn main() {
-    let table_small_files = benchmark_size_relative(&TEST_FILE_NAMES_SMALL);
-    let table_big_files = benchmark_size_relative(&TEST_FILE_NAMES_BIG);
+    // let table_small_files = benchmark_size_relative(&TEST_FILE_NAMES_SMALL);
+    // let table_big_files = benchmark_size_relative(&TEST_FILE_NAMES_BIG);
     let (table_files_avg, table_encode_times, table_decode_times) = benchmark_size_relative_avg(&TEST_FILE_NAMES_FOR_AVG);
-    println!(
-        "\nRELATIVE SIZE RESULTS (SMALL):\n{}",
-        table_small_files.to_markdown()
-    );
-    println!(
-        "\nRELATIVE SIZE RESULTS (BIG):\n{}",
-        table_big_files.to_markdown()
-    );
+    // println!(
+    //     "\nRELATIVE SIZE RESULTS (SMALL):\n{}",
+    //     table_small_files.to_markdown()
+    // );
+    // println!(
+    //     "\nRELATIVE SIZE RESULTS (BIG):\n{}",
+    //     table_big_files.to_markdown()
+    // );
     println!(
         "\nRELATIVE SIZE RESULTS (AVERAGE):\n{}",
         table_files_avg.to_markdown()
@@ -70,6 +74,7 @@ fn main() {
     );
 }
 
+#[allow(dead_code)]
 fn benchmark_size_relative(file_names: &[&str]) -> Table {
     let test_functions: &[(
         &str,
@@ -196,14 +201,14 @@ fn benchmark_size_relative_avg(file_names: &[&str]) -> (Table, Table, Table) {
                 .iter()
                 .map(|(n, e, d)| (*n, *e, *d, CompressionConfig::ZstdCompression)),
         )
-        .chain(test_function_presets.iter().map(|(n, e, d)| {
-            (
-                *n,
-                *e,
-                *d,
-                CompressionConfig::ZstdCompressionWithTrainedDict,
-            )
-        }))
+        // .chain(test_function_presets.iter().map(|(n, e, d)| {
+        //     (
+        //         *n,
+        //         *e,
+        //         *d,
+        //         CompressionConfig::ZstdCompressionWithTrainedDict,
+        //     )
+        // }))
         .collect();
     let uses_trained_dicts = test_functions.iter().any(|(_, _, _, config)| match config {
         CompressionConfig::ZstdCompressionWithTrainedDict => true,
@@ -411,6 +416,9 @@ fn optionally_compress(
             None => {
                 let compressed = compress(data, COMPRESSION_LEVEL).unwrap();
                 compressed
+                // let mut e = DeflateEncoder::new(Vec::new(), Compression::default());
+                // e.write_all(data).unwrap();
+                // e.finish().unwrap()
             }
         }
     } else {
@@ -426,6 +434,10 @@ fn optionally_decompress(
     if uses_compression {
         let buffer_size = max(1024, data.len() * 100);
         try_decompress(data, buffer_size, trained_dict, 0)
+        // let mut d = DeflateDecoder::new(data);
+        // let mut data = Vec::new();
+        // d.read_to_end(&mut data).unwrap();
+        // data
     } else {
         data.to_vec()
     }
@@ -585,14 +597,9 @@ fn decode_frac_json(
     })
 }
 
-static mut CACHED_KEYS_TABLES: Option<HashMap<String, Vec<u8>>> = None;
-fn get_cached_keys_tables() -> &'static mut HashMap<String, Vec<u8>> {
-    unsafe {
-        if CACHED_KEYS_TABLES.is_none() {
-            CACHED_KEYS_TABLES = Some(HashMap::new());
-        }
-        CACHED_KEYS_TABLES.as_mut().unwrap()
-    }
+static CACHED_KEYS_TABLES: OnceLock<Mutex<HashMap<String, Vec<u8>>>> = OnceLock::new();
+fn get_cached_keys_tables() -> &'static Mutex<HashMap<String, Vec<u8>>> {
+    CACHED_KEYS_TABLES.get_or_init(|| Mutex::new(HashMap::new()))
 }
 fn encode_frac_json_global_keys_table(
     value: &Value,
@@ -600,15 +607,16 @@ fn encode_frac_json_global_keys_table(
     compress: bool,
     trained_dict: Option<&Vec<u8>>,
 ) -> (Vec<u8>, Duration) {
-    let cached_keys_tables = get_cached_keys_tables();
-    if !cached_keys_tables.contains_key(path) {
-        let keys_table = frac_json::global_table_from_json(value).unwrap();
-        cached_keys_tables.insert(path.clone(), keys_table);
-    }
-    let keys_table_bytes = cached_keys_tables.get(path).unwrap();
+    let keys_table_bytes = {
+        let mut cached_keys_tables = get_cached_keys_tables().lock().unwrap();
+        cached_keys_tables
+            .entry(path.clone())
+            .or_insert_with(|| frac_json::global_table_from_json(value).unwrap())
+            .clone()
+    };
     measure(|| {
         let bytes =
-            frac_json::encode(value, Some(keys_table_bytes), None, None).unwrap();
+            frac_json::encode(value, Some(&keys_table_bytes), None, None).unwrap();
         optionally_compress(&bytes, compress, trained_dict)
     })
 }
@@ -619,11 +627,13 @@ fn decode_frac_json_global_keys_table(
     uses_compression: bool,
     trained_dict: Option<&Vec<u8>>,
 ) -> (Value, Duration) {
-    let cached_keys_tables = get_cached_keys_tables();
-    let global_keys_table = cached_keys_tables.get(path).unwrap();
+    let global_keys_table = {
+        let cached_keys_tables = get_cached_keys_tables().lock().unwrap();
+        cached_keys_tables.get(path).unwrap().clone()
+    };
     measure(|| {
         let bytes = optionally_decompress(bytes, uses_compression, trained_dict);
-        let value = frac_json::decode(&bytes, Some(global_keys_table), None).unwrap();
+        let value = frac_json::decode(&bytes, Some(&global_keys_table), None).unwrap();
         value
     })
 }

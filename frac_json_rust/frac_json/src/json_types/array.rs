@@ -5,19 +5,29 @@ use crate::{
     keys_table::{DecodeKeysTables, EncodeKeysTables},
 };
 
-use super::value::{read_value, write_value};
+use super::value::{read_value_at_depth, write_value, MAX_DEPTH};
 
 pub fn read_array(
     bytes: &mut ByteReader,
     length: usize,
     keys_table: &mut DecodeKeysTables,
+    depth: usize,
 ) -> Result<Value, String> {
     if length == 0 {
         return Ok(Value::Array(Vec::new()));
     }
+    if depth >= MAX_DEPTH {
+        return Err(format!("Maximum nesting depth of {MAX_DEPTH} exceeded"));
+    }
+    if length > bytes.remaining() {
+        return Err(format!(
+            "Array length {length} exceeds remaining {} bytes",
+            bytes.remaining()
+        ));
+    }
     let mut array = Vec::with_capacity(length);
     for _ in 0..length {
-        array.push(read_value(bytes, keys_table)?);
+        array.push(read_value_at_depth(bytes, keys_table, depth + 1)?);
     }
     return Ok(Value::Array(array));
 }

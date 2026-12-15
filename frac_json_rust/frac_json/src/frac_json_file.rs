@@ -1,5 +1,10 @@
+use std::io::Read;
+
 use serde_json::Value;
-use zstd::bulk::{compress, Compressor, Decompressor};
+use zstd::{
+    bulk::{compress, Compressor},
+    stream::{decode_all, Decoder},
+};
 
 use crate::{
     byte_stream::ByteReader,
@@ -10,12 +15,21 @@ use crate::{
 
 pub fn encode(
     json: &Value,
-    global_keys_table_bytes: Option<&Vec<u8>>,
+    global_keys_table_bytes: Option<&[u8]>,
     compression_level: Option<i32>,
-    zstd_dict: Option<&Vec<u8>>,
+    zstd_dict: Option<&[u8]>,
 ) -> Result<Vec<u8>, String> {
     if zstd_dict.is_some() && compression_level.is_none() {
         return Err("zstd_dict is set but compression_level is not set".to_string());
+    }
+    if let Some(level) = compression_level {
+        if !zstd::compression_level_range().contains(&level) {
+            return Err(format!(
+                "Invalid compression level {level}, must be between {} and {}",
+                zstd::compression_level_range().start(),
+                zstd::compression_level_range().end()
+            ));
+        }
     }
     let mut header_bytes = Vec::with_capacity(3);
     let mut json_value_bytes = Vec::with_capacity(1024);
@@ -54,9 +68,9 @@ pub fn encode(
 }
 
 pub fn decode(
-    frac_json_bytes: &Vec<u8>,
-    global_keys_table_bytes: Option<&Vec<u8>>,
-    zstd_dict: Option<&Vec<u8>>,
+    frac_json_bytes: &[u8],
+    global_keys_table_bytes: Option<&[u8]>,
+    zstd_dict: Option<&[u8]>,
 ) -> Result<Value, String> {
     let mut bytes = ByteReader::make(frac_json_bytes);
     let config = Config::read_header(&mut bytes)?;
@@ -66,9 +80,8 @@ pub fn decode(
     let decompressed_bytes: Vec<u8>;
     if config.is_zstd_compressed {
         let compressed_bytes = bytes.read_remaining()?;
-        let buffer_size = compressed_bytes.len() * 25 + 1024;
         let dict = if config.uses_external_dict { zstd_dict } else { None };
-        decompressed_bytes = try_decompress(&compressed_bytes, buffer_size, dict)?;
+        decompressed_bytes = decompress(compressed_bytes, dict)?;
         bytes = ByteReader::make(&decompressed_bytes);
     }
     let global_keys_table = match global_keys_table_bytes {
@@ -83,21 +96,16 @@ pub fn decode(
     return read_value(&mut bytes, &mut keys_table);
 }
 
-fn try_decompress(bytes: &[u8], buffer_size: usize, dict: Option<&Vec<u8>>) -> Result<Vec<u8>, String> {
-    const max_buffer_size: usize = 10 * 1024 * 1024;
-    let mut decompressor = match dict {
-        Some(d) => Decompressor::with_dictionary(d).map_err(|e| e.to_string())?,
-        None => Decompressor::new().map_err(|e| e.to_string())?,
-    };
-    let result = decompressor.decompress(bytes, buffer_size);
-    match result {
-        Ok(v) => Ok(v),
-        Err(e) => {
-            let next_buffer_size = buffer_size * 10;
-            if next_buffer_size < max_buffer_size {
-                return try_decompress(bytes, next_buffer_size, dict);
-            }
-            return Err(e.to_string());
+fn decompress(bytes: &[u8], dict: Option<&[u8]>) -> Result<Vec<u8>, String> {
+    match dict {
+        Some(dict) => {
+            let mut decoder = Decoder::with_dictionary(bytes, dict).map_err(|e| e.to_string())?;
+            let mut output = Vec::new();
+            decoder
+                .read_to_end(&mut output)
+                .map_err(|e| e.to_string())?;
+            Ok(output)
         }
+        None => decode_all(bytes).map_err(|e| e.to_string()),
     }
 }

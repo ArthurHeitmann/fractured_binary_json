@@ -80,7 +80,7 @@ struct LocalDecodeKeysTable {
 }
 
 impl<'a> LocalEncodeKeysTable<'a> {
-    pub fn new(encountered_keys: Vec<&String>) -> LocalEncodeKeysTable {
+    pub fn new(encountered_keys: Vec<&'a String>) -> LocalEncodeKeysTable<'a> {
         LocalEncodeKeysTable { encountered_keys }
     }
 
@@ -134,9 +134,9 @@ pub struct DecodeKeysTables {
 
 impl<'a> EncodeKeysTables<'a> {
     pub fn make(
-        local_table: Vec<&String>,
+        local_table: Vec<&'a String>,
         global_table: Option<GlobalKeysTable>,
-    ) -> EncodeKeysTables {
+    ) -> EncodeKeysTables<'a> {
         EncodeKeysTables {
             local_table: LocalEncodeKeysTable::new(local_table),
             global_table: global_table.unwrap_or_else(|| GlobalKeysTable::new(Vec::new())),

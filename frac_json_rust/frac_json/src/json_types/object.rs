@@ -5,7 +5,7 @@ use crate::{
     keys_table::{DecodeKeysTables, EncodeKeysTables, MAX_KEY_LENGTH},
 };
 
-use super::value::{read_value, write_value};
+use super::value::{read_value_at_depth, write_value, MAX_DEPTH};
 
 const IMMEDIATE_TINY_START: u8 = 0x03;
 const BACK_REFERENCE_TINY_START: u8 = 0x57;
@@ -19,14 +19,24 @@ pub fn read_object(
     bytes: &mut ByteReader,
     length: usize,
     keys_table: &mut DecodeKeysTables,
+    depth: usize,
 ) -> Result<Value, String> {
     if length == 0 {
         return Ok(Value::Object(Map::new()));
     }
+    if depth >= MAX_DEPTH {
+        return Err(format!("Maximum nesting depth of {MAX_DEPTH} exceeded"));
+    }
+    if length > bytes.remaining() / 2 {
+        return Err(format!(
+            "Object length {length} exceeds remaining {} bytes",
+            bytes.remaining()
+        ));
+    }
     let mut map = Map::with_capacity(length);
     for _ in 0..length {
         let key = read_key(bytes, keys_table)?;
-        let value = read_value(bytes, keys_table)?;
+        let value = read_value_at_depth(bytes, keys_table, depth + 1)?;
         map.insert(key, value);
     }
     return Ok(Value::Object(map));
