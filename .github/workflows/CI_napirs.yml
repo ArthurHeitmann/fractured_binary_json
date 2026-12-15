@@ -299,10 +299,12 @@ jobs:
           fi
           echo "Publishing version $VERSION with dist-tag $DIST_TAG"
 
-          # `napi pre-publish` publishes the platform packages and already skips
-          # any that are already on the registry, so only the root package needs
-          # an explicit existence check to make retries idempotent.
-          napi pre-publish -t npm --skip-optional-publish
+          # `napi pre-publish` publishes the platform packages (skipping any
+          # already on the registry) and writes `optionalDependencies` into the
+          # root package.json, so only the root package needs an explicit
+          # existence check to make retries idempotent.
+          # Use `yarn napi` because node_modules/.bin is not on PATH here.
+          yarn napi pre-publish -t npm
 
           if npm view "@raiderb/frac_json@${VERSION}" version >/dev/null 2>&1; then
             echo "@raiderb/frac_json@${VERSION} is already published, skipping root package"
