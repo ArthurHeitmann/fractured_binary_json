@@ -56,9 +56,9 @@ jobs:
             {"host":"windows-latest","target":"aarch64-pc-windows-msvc","build":"yarn build --target aarch64-pc-windows-msvc"},
             {"host":"windows-latest","target":"i686-pc-windows-msvc","build":"yarn build --target i686-pc-windows-msvc"},
             {"host":"ubuntu-latest","target":"x86_64-unknown-linux-gnu","build":"yarn build --target x86_64-unknown-linux-gnu"},
-            {"host":"ubuntu-latest","target":"x86_64-unknown-linux-musl","build":"yarn build --target x86_64-unknown-linux-musl","setup":"sudo apt-get update && sudo apt-get install -y musl-tools"},
+            {"host":"ubuntu-latest","target":"x86_64-unknown-linux-musl","build":"yarn build --target x86_64-unknown-linux-musl -x"},
             {"host":"ubuntu-latest","target":"aarch64-unknown-linux-gnu","build":"yarn build --target aarch64-unknown-linux-gnu","setup":"sudo apt-get update && sudo apt-get install -y gcc-aarch64-linux-gnu g++-aarch64-linux-gnu libc6-dev-arm64-cross && echo \"[target.aarch64-unknown-linux-gnu]\" >> ~/.cargo/config && echo \"linker = \\\"aarch64-linux-gnu-gcc\\\"\" >> ~/.cargo/config"},
-            {"host":"ubuntu-24.04-arm","target":"aarch64-unknown-linux-musl","build":"yarn build --target aarch64-unknown-linux-musl","setup":"sudo apt-get update && sudo apt-get install -y musl-tools && echo \"CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=musl-gcc\" >> \"$GITHUB_ENV\""},
+            {"host":"ubuntu-latest","target":"aarch64-unknown-linux-musl","build":"yarn build --target aarch64-unknown-linux-musl -x"},
             {"host":"ubuntu-latest","target":"i686-unknown-linux-gnu","build":"yarn build --target i686-unknown-linux-gnu","setup":"sudo apt-get update && sudo apt-get install -y gcc-multilib g++-multilib"}
           ]'
 
@@ -109,9 +109,24 @@ jobs:
             ~/.cargo/registry/index/
             ~/.cargo/registry/cache/
             ~/.cargo/git/db/
+            ~/.napi-rs
             frac_json_rust/.cargo-cache
             frac_json_rust/target/
           key: ${{ matrix.settings.target }}-cargo-${{ matrix.settings.host }}
+      # musl targets are built with cargo-zigbuild (`-x`), which supplies a
+      # self-contained C toolchain. Ubuntu's musl-tools only ships a static
+      # libgcc, which cannot link the dynamic .so a Node addon requires.
+      - uses: mlugg/setup-zig@v2
+        if: ${{ contains(matrix.settings.target, 'musl') }}
+        with:
+          version: 0.15.2
+      - name: Install cargo-zigbuild
+        uses: taiki-e/install-action@v2
+        if: ${{ contains(matrix.settings.target, 'musl') }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        with:
+          tool: cargo-zigbuild
       - name: Setup toolchain
         run: ${{ matrix.settings.setup }}
         if: ${{ matrix.settings.setup }}
