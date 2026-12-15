@@ -241,7 +241,9 @@ jobs:
        contains(fromJSON('["npm","both"]'), inputs.target))
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      # `contents: write` is needed by `napi pre-publish`, which creates a
+      # GitHub release and attaches the built .node binaries to it.
+      contents: write
       id-token: write
     steps:
       - uses: actions/checkout@v7
@@ -304,7 +306,11 @@ jobs:
           # root package.json, so only the root package needs an explicit
           # existence check to make retries idempotent.
           # Use `yarn napi` because node_modules/.bin is not on PATH here.
-          yarn napi pre-publish -t npm
+          #
+          # `npm_config_access=public` is required: napi runs a bare
+          # `npm publish` for each scoped platform package, which otherwise
+          # defaults to restricted access and fails with a 404.
+          npm_config_access=public yarn napi pre-publish -t npm
 
           if npm view "@raiderb/frac_json@${VERSION}" version >/dev/null 2>&1; then
             echo "@raiderb/frac_json@${VERSION} is already published, skipping root package"
