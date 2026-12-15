@@ -2,16 +2,15 @@ name: Napi RS CI
 env:
   DEBUG: napi:*
   APP_NAME: frac_json
-  MACOSX_DEPLOYMENT_TARGET: '10.13'
+  MACOSX_DEPLOYMENT_TARGET: '10.15'
 permissions:
-  contents: write
-  id-token: write
+  contents: read
 'on':
   push:
     branches:
       - master
-    tags-ignore:
-      - '**'
+    tags:
+      - 'v*'
     paths-ignore:
       - '**/*.md'
       - LICENSE
@@ -19,6 +18,22 @@ permissions:
       - .editorconfig
       - docs/**
   pull_request: null
+  workflow_dispatch:
+    inputs:
+      target:
+        description: 'Which registry to publish to'
+        type: choice
+        options:
+          - none
+          - npm
+          - pypi
+          - both
+        default: none
+      platform:
+        description: 'Optional: build only this target triple (leave empty for all)'
+        type: string
+        required: false
+        default: ''
 jobs:
   build:
     strategy:
@@ -71,20 +86,27 @@ jobs:
             setup: |
               sudo apt-get update
               sudo apt-get install -y gcc-multilib g++-multilib
-    name: stable - ${{ matrix.settings.target }} - node@20
+    name: stable - ${{ matrix.settings.target }} - node@22
+    # When `platform` is supplied via workflow_dispatch, build only that target.
+    if: ${{ inputs.platform == '' || inputs.platform == matrix.settings.target }}
     runs-on: ${{ matrix.settings.host }}
     steps:
       - uses: actions/checkout@v4
       - name: Setup node
         uses: actions/setup-node@v4
-        if: ${{ !matrix.settings.docker }}
         with:
-          node-version: 20
+          node-version: 22
           cache: yarn
           cache-dependency-path: frac_json_rust/frac_json_node/yarn.lock
+      - name: Enable corepack
+        run: |
+          if ! command -v corepack >/dev/null 2>&1; then
+            npm install -g corepack
+          fi
+          corepack enable
+        shell: bash
       - name: Install
         uses: dtolnay/rust-toolchain@stable
-        if: ${{ !matrix.settings.docker }}
         with:
           toolchain: stable
           targets: ${{ matrix.settings.target }}
@@ -98,10 +120,6 @@ jobs:
             frac_json_rust/.cargo-cache
             frac_json_rust/target/
           key: ${{ matrix.settings.target }}-cargo-${{ matrix.settings.host }}
-      - uses: goto-bus-stop/setup-zig@v2
-        if: ${{ matrix.settings.target == 'armv7-unknown-linux-gnueabihf' }}
-        with:
-          version: 0.11.0
       - name: Setup toolchain
         run: ${{ matrix.settings.setup }}
         if: ${{ matrix.settings.setup }}
@@ -119,20 +137,12 @@ jobs:
         uses: actions/setup-node@v4
         if: matrix.settings.target == 'i686-pc-windows-msvc'
         with:
-          node-version: 20
+          node-version: 22
           cache: yarn
           cache-dependency-path: frac_json_rust/frac_json_node/yarn.lock
           architecture: x86
-      - name: Build in docker
-        uses: addnab/docker-run-action@v3
-        if: ${{ matrix.settings.docker }}
-        with:
-          image: ${{ matrix.settings.docker }}
-          options: '--user 0:0 -v ${{ github.workspace }}/.cargo-cache/git/db:/usr/local/cargo/git/db -v ${{ github.workspace }}/.cargo/registry/cache:/usr/local/cargo/registry/cache -v ${{ github.workspace }}/.cargo/registry/index:/usr/local/cargo/registry/index -v ${{ github.workspace }}:/build -w /build'
-          run: ${{ matrix.settings.build }}
       - name: Build
         run: ${{ matrix.settings.build }}
-        if: ${{ !matrix.settings.docker }}
         shell: bash
         working-directory: frac_json_rust/frac_json_node
       - name: Upload artifact
@@ -216,15 +226,30 @@ jobs:
     name: Publish
     needs:
       - build
+    # Publish on a tag push, or on a manual run that targets npm.
+    if: |
+      github.event_name == 'push' ||
+      (github.event_name == 'workflow_dispatch' &&
+       contains(fromJSON('["npm","both"]'), inputs.target))
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@v4
       - name: Setup node
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: yarn
           cache-dependency-path: frac_json_rust/frac_json_node/yarn.lock
+      - name: Enable corepack
+        run: |
+          if ! command -v corepack >/dev/null 2>&1; then
+            npm install -g corepack
+          fi
+          corepack enable
+        shell: bash
       - name: Install dependencies
         run: yarn install
         working-directory: frac_json_rust/frac_json_node
@@ -239,19 +264,44 @@ jobs:
         run: ls -R ./npm
         shell: bash
         working-directory: frac_json_rust/frac_json_node
+      - name: Verify tag matches package version
+        if: github.event_name == 'push'
+        run: |
+          TAG="${GITHUB_REF_NAME#v}"
+          PKG=$(node -p "require('./package.json').version")
+          if [ "$TAG" != "$PKG" ]; then
+            echo "::error::Tag '$GITHUB_REF_NAME' does not match package.json version '$PKG'."
+            echo "::error::Bump the version in frac_json_rust/frac_json_node/package.json (and run 'napi version') before tagging."
+            exit 1
+          fi
+          echo "Tag $GITHUB_REF_NAME matches package version $PKG"
+        shell: bash
+        working-directory: frac_json_rust/frac_json_node
       - name: Publish
         run: |
-          # npm config set provenance true
-          if git log -1 --pretty=%B | grep "^[0-9]\+\.[0-9]\+\.[0-9]\+$";
-          then
-            echo "//registry.npmjs.org/:_authToken=$NPM_TOKEN" >> ~/.npmrc
-            npm publish --access public
-          elif git log -1 --pretty=%B | grep "^[0-9]\+\.[0-9]\+\.[0-9]\+";
-          then
-            echo "//registry.npmjs.org/:_authToken=$NPM_TOKEN" >> ~/.npmrc
-            npm publish --tag next --access public
+          set -euo pipefail
+          echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" >> ~/.npmrc
+
+          VERSION=$(node -p "require('./package.json').version")
+          # A tag containing a hyphen (e.g. v0.2.0-beta.1) publishes as a prerelease.
+          if [[ "${GITHUB_REF_NAME:-}" == *-* ]]; then
+            DIST_TAG=next
           else
-            echo "Not a release, skipping publish"
+            DIST_TAG=latest
+          fi
+          echo "Publishing version $VERSION with dist-tag $DIST_TAG"
+
+          # `napi pre-publish` publishes the platform packages and already skips
+          # any that are already on the registry, so only the root package needs
+          # an explicit existence check to make retries idempotent.
+          napi pre-publish -t npm --skip-optional-publish
+
+          if npm view "@raiderb/frac_json@${VERSION}" version >/dev/null 2>&1; then
+            echo "@raiderb/frac_json@${VERSION} is already published, skipping root package"
+          else
+            # --ignore-scripts prevents the `prepublishOnly` hook from running
+            # `napi pre-publish` a second time.
+            npm publish --tag "$DIST_TAG" --access public --ignore-scripts
           fi
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

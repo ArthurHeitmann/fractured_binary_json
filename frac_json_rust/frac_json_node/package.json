@@ -1,6 +1,6 @@
 {
   "name": "@raiderb/frac_json",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "main": "index.js",
   "types": "index.d.ts",
   "napi": {
@@ -33,7 +33,7 @@
     "artifacts": "napi artifacts",
     "build": "napi build --platform --release",
     "build:debug": "napi build --platform",
-    "prepublishOnly": "napi prepublish -t npm",
+    "prepublishOnly": "napi pre-publish -t npm",
     "test": "ava",
     "universal": "napi universalize",
     "version": "napi version"
